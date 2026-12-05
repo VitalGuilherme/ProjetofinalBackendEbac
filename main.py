@@ -1,5 +1,5 @@
 from fastapi import FastAPI, HTTPException, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 import requests
 import redis
 import os
@@ -53,10 +53,10 @@ class PokemonDB(Base):
     sprite_back_default = Column(String)
 
 class Pokemon(BaseModel):
-    name: str
-    height: int
-    weight: int
-    types: list[str]
+    name: str = Field(min_length=1)
+    height: int = Field(gt=0)
+    weight: int = Field(gt=0)
+    types: list[str] = Field(min_length=1)
     sprite_front_default: str
     sprite_back_default: str
 
@@ -124,7 +124,7 @@ def get_pokemon(id: int):
 
 
 
-@app.post("/adicionar_pokemons")
+@app.post("/adicionar_pokemons", status_code=201)
 def create_pokemon(pokemon: Pokemon, db: Session = Depends(session_db)):
     name = pokemon.name.lower()
     db_pokemon = db.query(PokemonDB).filter(PokemonDB.name == name).first()
@@ -172,7 +172,16 @@ def update_pokemon(id: int, pokemon: Pokemon, db: Session = Depends(session_db))
     if not db_pokemon:
         raise HTTPException(status_code=404, detail="Pokémon não encontrado no banco de dados.")
 
-    db_pokemon.name = pokemon.name.lower()
+    name = pokemon.name.lower()
+    conflito = (
+        db.query(PokemonDB)
+        .filter(PokemonDB.name == name, PokemonDB.id != id)
+        .first()
+    )
+    if conflito:
+        raise HTTPException(status_code=400, detail="Já existe outro pokémon com esse nome.")
+
+    db_pokemon.name = name
     db_pokemon.height = pokemon.height
     db_pokemon.weight = pokemon.weight
     db_pokemon.types = ",".join(pokemon.types)
